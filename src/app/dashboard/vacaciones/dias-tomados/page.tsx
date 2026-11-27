@@ -161,7 +161,7 @@ export default function DiasTomadosPage() {
             onChange={(e) => setGestion(Number(e.target.value))}
             className="rounded-lg border border-faro-border bg-faro-surface px-3 py-2 text-sm text-faro-text"
           >
-            {[2022, 2023, 2024, 2025, 2026, 2027].map((year) => (
+            {[2026, 2027, 2028].map((year) => (
               <option key={year} value={year}>
                 Gestión {year}
               </option>

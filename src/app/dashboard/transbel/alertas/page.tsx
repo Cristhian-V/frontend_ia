@@ -47,8 +47,9 @@ function extractReferencia(value: string | null | undefined) {
   return match ? match[0] : "";
 }
 
-function isAnticipadaIMA(patron: string | null | undefined) {
-  return /^IMA\b/i.test(String(patron || "").trim());
+function isAnticipada(patronId: number | null | undefined) {
+  const id = Number(patronId);
+  return id === 2 || id === 3;
 }
 
 function ReferenciaCell({
@@ -319,15 +320,12 @@ export default function AlertasPendientesPage() {
   };
 
   const processPendiente = async (row: TransbelExcepcion) => {
-    const esIMA = isAnticipadaIMA(row.patron);
     if (
-      !esIMA &&
-      row.diferencia != null &&
-      row.diferencia > 3 &&
+      String(row.requiereEx || "").toUpperCase() === "SI" &&
       !row.excepcionId
     ) {
       setError(
-        "Debe asignar una excepción antes de procesar esta operación (más de 3 días)."
+        "Debe asignar una excepción antes de procesar esta operación (RequiereEx = SI)."
       );
       return;
     }
@@ -340,7 +338,7 @@ export default function AlertasPendientesPage() {
       });
       setMessage(
         `Operación ${row.operacionId} procesada y finalizada${
-          result.esAnticipadaIMA ? " · IMA anticipada" : ""
+          result.esAnticipada ? " · anticipada IMI/IMA" : ""
         }.`
       );
       await load();
@@ -461,11 +459,9 @@ export default function AlertasPendientesPage() {
               <tbody>
                 {pendientesPage.map((row) => {
                   const current = selectedExc[row.operacionId] || "";
-                  const esIMA = isAnticipadaIMA(row.patron);
+                  const esAnticipada = isAnticipada(row.patronId);
                   const requiresExc =
-                    !esIMA &&
-                    row.diferencia != null &&
-                    row.diferencia > 3 &&
+                    String(row.requiereEx || "").toUpperCase() === "SI" &&
                     !row.excepcionId;
                   return (
                     <tr key={row.operacionId} className="border-t border-faro-border">
@@ -474,9 +470,9 @@ export default function AlertasPendientesPage() {
                       <td className="px-3 py-2">{dash(row.cliente)}</td>
                       <td className="px-3 py-2">
                         {dash(row.patron)}
-                        {esIMA && (
+                        {esAnticipada && (
                           <span className="ml-1 rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
-                            IMA anticipada
+                            Anticipada (IMI/IMA)
                           </span>
                         )}
                       </td>
@@ -575,12 +571,7 @@ export default function AlertasPendientesPage() {
                             </button>
                             {requiresExc && (
                               <span className="text-[11px] text-yellow-300">
-                                Requiere excepción (&gt;3 días)
-                              </span>
-                            )}
-                            {esIMA && (
-                              <span className="text-[11px] text-cyan-400">
-                                Procesa sin importar los días
+                                Requiere excepción (Integgre)
                               </span>
                             )}
                           </div>
@@ -748,10 +739,12 @@ export default function AlertasPendientesPage() {
         <CheckCircle2 className="mr-1 inline h-3.5 w-3.5 text-green-400" />
         Las acciones de Hermes quedan auditadas en
         <span className="font-mono"> core.transbel_excepciones</span>. En
-        Pendientes, las operaciones con más de 3 días requieren una excepción
-        asignada para poder procesarse; con 3 días o menos el botón Procesar se
-        habilita. Las operaciones <span className="text-cyan-300">IMA anticipadas</span>{" "}
-        se procesan sin importar los días. La referencia de cliente debe ser un
+        Pendientes, si <span className="font-mono">RequiereEx = SI</span> la
+        operación exige una excepción asignada antes de procesarse; si es{" "}
+        <span className="font-mono">NO</span> o ya tiene excepción, se procesa,
+        igual que Integgre. Las operaciones{" "}
+        <span className="text-cyan-300">anticipadas IMI/IMA</span> se identifican
+        con un badge, pero siguen la misma regla de Integgre. La referencia de cliente debe ser un
         número de 9 dígitos que comienza con 180; si aparece en{" "}
         <span className="text-red-400">rojo</span>, usá el lápiz para corregirla.
         Ignorar oculta la operación de Pendientes; podés restaurarla desde la

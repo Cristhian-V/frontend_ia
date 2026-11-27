@@ -641,7 +641,7 @@ export default function FuncionariosVacacionesPage() {
           }}
           className="rounded-lg border border-faro-border bg-faro-surface px-3 py-2 text-sm text-faro-text"
         >
-          {[2025, 2026, 2027, 2028, 2029].map((year) => (
+          {[2026, 2027, 2028, 2029].map((year) => (
             <option key={year} value={year}>
               Gestión {year}
             </option>
@@ -1380,7 +1380,7 @@ export default function FuncionariosVacacionesPage() {
       {showImport && (
         <Modal title="Importar cronograma desde Excel" onClose={() => setShowImport(false)} wide>
           <p className="mb-3 text-xs text-faro-text/60">
-            Importa la lista de personal con antigüedad y los cronogramas 2025/2026. Revisá el mapeo antes de aplicar.
+            Importa la lista de personal con antigüedad y el cronograma 2026. Revisá el mapeo antes de aplicar.
           </p>
           <input
             ref={fileRef}
@@ -1447,7 +1447,7 @@ export default function FuncionariosVacacionesPage() {
               </div>
 
               <div>
-                <h4 className="mb-1 text-xs font-semibold text-faro-textlight">Planes 2025/2026</h4>
+                <h4 className="mb-1 text-xs font-semibold text-faro-textlight">Planes 2026</h4>
                 <div className="max-h-48 overflow-auto rounded border border-faro-border">
                   <table className="w-full text-left text-[11px]">
                     <thead className="sticky top-0 bg-faro-surface text-faro-text/60">

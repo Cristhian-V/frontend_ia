@@ -74,6 +74,7 @@ export interface TransbelExcepcion {
   operacionId: number;
   cliente: string;
   patron: string;
+  patronId: number | null;
   nroDui: string;
   nroEmbarque: string;
   imagen: string;
@@ -112,7 +113,7 @@ export interface TransbelProcesarPendienteResult {
   estadoId: string;
   finalizado: boolean;
   yaFinalizado: boolean;
-  esAnticipadaIMA?: boolean;
+  esAnticipada?: boolean;
 }
 
 export interface TransbelReferenciaResult {
