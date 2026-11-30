@@ -834,7 +834,7 @@ export default function FuncionariosVacacionesPage() {
                       <td className="px-3 py-2 text-right text-faro-textlight">{f.disponible}</td>
                       <td className="px-3 py-2 text-right text-faro-text">{f.planificado}</td>
                       <td className="px-3 py-2 text-right text-faro-text">{f.tomado}</td>
-                      <td className={`px-3 py-2 text-right ${f.porPlanificar > 0 ? "text-amber-400" : "text-faro-text"}`}>
+                      <td className={`px-3 py-2 text-right ${f.porPlanificar < 0 ? "font-medium text-red-400" : f.porPlanificar > 0 ? "text-amber-400" : "text-faro-text"}`}>
                         {f.porPlanificar}
                       </td>
                       <td className={`px-3 py-2 text-right font-medium ${f.saldoCierre < 0 ? "text-red-400" : f.saldoCierre > 0 ? "text-amber-400" : "text-emerald-400"}`}>

@@ -641,6 +641,22 @@ export const api = {
     },
     cronograma: (gestion: number) =>
       request<VacCronograma>(`/vacaciones/cronograma?gestion=${gestion}`, {}, ADMIN_API_BASE),
+    excelCronograma: (gestion: number) =>
+      fetch(`${ADMIN_API_BASE}/vacaciones/cronograma/excel?gestion=${gestion}`, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      }).then(async (response) => {
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.detail || "Error al generar el Excel");
+        }
+        const blob = await response.blob();
+        const disposition = response.headers.get("Content-Disposition") || "";
+        const match = disposition.match(/filename="?([^";]+)"?/);
+        return {
+          blob,
+          filename: match ? match[1] : `CRONOGRAMA VACACIONES ${gestion}.xlsx`,
+        };
+      }),
     planEstado: (gestion: number) =>
       request<VacPlanEstado>(`/vacaciones/cronograma/estado?gestion=${gestion}`, {}, ADMIN_API_BASE),
     generar: (gestion: number, confirmar = false) =>

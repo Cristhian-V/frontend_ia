@@ -8,12 +8,14 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
 import type {
   VacBloque,
+  VacCelda,
   VacCeldaEstado,
   VacCronograma,
   VacEstadoColor,
 } from "@/lib/types";
 import {
   CalendarDays,
+  Download,
   Lock,
   LockOpen,
   Plus,
@@ -61,13 +63,6 @@ const COLOR_DOT: Record<VacEstadoColor, string> = {
 
 function pad2(n: number) {
   return String(n).padStart(2, "0");
-}
-
-function diffDays(desde: string, hasta: string) {
-  return Math.round(
-    (new Date(`${hasta}T00:00:00Z`).getTime() - new Date(`${desde}T00:00:00Z`).getTime()) /
-      86400000
-  );
 }
 
 function textColorForHex(color: string) {
@@ -119,7 +114,7 @@ interface MonthBar {
   startDay: number;
   endDay: number;
   lane: number;
-  celdas: VacCeldaEstado[];
+  celdas: VacCelda[];
 }
 
 function celdasDelSegmento(
@@ -128,27 +123,12 @@ function celdasDelSegmento(
   month: number,
   startDay: number,
   endDay: number
-): VacCeldaEstado[] {
-  const celdas = bloque.celdas || [];
-  if (celdas.length === 0) return [];
-  const totalDias = diffDays(bloque.fechaDesde, bloque.fechaHasta) + 1;
-  if (totalDias <= 0) return [];
+): VacCelda[] {
   const segmentoDesde = `${year}-${pad2(month)}-${pad2(startDay)}`;
   const segmentoHasta = `${year}-${pad2(month)}-${pad2(endDay)}`;
-  const antes = Math.max(0, diffDays(bloque.fechaDesde, segmentoDesde));
-  const diasSegmento = Math.max(1, diffDays(segmentoDesde, segmentoHasta) + 1);
-  const inicio = Math.max(
-    0,
-    Math.min(celdas.length, Math.round((celdas.length * antes) / totalDias))
+  return (bloque.celdas || []).filter(
+    (celda) => celda.fecha >= segmentoDesde && celda.fecha <= segmentoHasta
   );
-  const fin = Math.max(
-    inicio,
-    Math.min(
-      celdas.length,
-      Math.round((celdas.length * (antes + diasSegmento)) / totalDias)
-    )
-  );
-  return celdas.slice(inicio, fin);
 }
 
 function barsForMonth(bloques: VacBloque[], year: number, month: number): MonthBar[] {
@@ -207,6 +187,7 @@ export default function CronogramaVacacionesPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [search, setSearch] = useState("");
   const [colorFilter, setColorFilter] = useState<VacEstadoColor | "todos">("todos");
   const [modalOpen, setModalOpen] = useState(false);
@@ -267,6 +248,36 @@ export default function CronogramaVacacionesPage() {
   );
 
   const conflictos = data?.conflictos ?? [];
+  const fueraDePlan = useMemo(() => data?.fueraDePlan ?? [], [data?.fueraDePlan]);
+  const fueraDePlanMap = useMemo(
+    () => new Map(fueraDePlan.map((item) => [item.usuarioId, item])),
+    [fueraDePlan]
+  );
+  const pagadosSinCelda = useMemo(() => {
+    const azulesPorUsuario = new Map<number, number>();
+    for (const bloque of bloques) {
+      const azules = (bloque.celdas || []).filter((celda) => celda.estado === "pagado").length;
+      azulesPorUsuario.set(
+        bloque.usuarioId,
+        (azulesPorUsuario.get(bloque.usuarioId) || 0) + azules
+      );
+    }
+    return funcionarios
+      .map((f) => ({
+        usuarioId: f.usuarioId,
+        nombre: f.nombre,
+        dias: Math.max(0, Math.round(f.pagados) - (azulesPorUsuario.get(f.usuarioId) || 0)),
+      }))
+      .filter((item) => item.dias > 0);
+  }, [bloques, funcionarios]);
+  const pagadosSinCeldaMap = useMemo(
+    () => new Map(pagadosSinCelda.map((item) => [item.usuarioId, item.dias])),
+    [pagadosSinCelda]
+  );
+  const excedidos = useMemo(
+    () => funcionarios.filter((f) => f.planificado > Math.max(0, f.saldoCierre)),
+    [funcionarios]
+  );
 
   const openNew = (usuarioId?: number) => {
     setEditing(null);
@@ -300,6 +311,23 @@ export default function CronogramaVacacionesPage() {
     }
     if (form.fechaHasta < form.fechaDesde) {
       setModalError("La fecha hasta no puede ser anterior a la fecha desde.");
+      return;
+    }
+    if (Number(form.fechaDesde.slice(0, 4)) !== gestion) {
+      setModalError("La fecha desde debe pertenecer a la gestion seleccionada.");
+      return;
+    }
+    const f = form.usuarioId ? funcionarioMap.get(Number(form.usuarioId)) : undefined;
+    const diasNuevos = data
+      ? contarDiasHabilesLocal(form.fechaDesde, form.fechaHasta, data.feriados)
+      : 0;
+    const diasExistentes = editing?.diasPlanificados ?? 0;
+    const propuesto = f ? f.planificado - diasExistentes + diasNuevos : 0;
+    const limite = f ? Math.max(0, f.saldoCierre) : 0;
+    if (f && propuesto > f.planificado && propuesto > limite) {
+      setModalError(
+        `El plan quedaría en ${propuesto} días y el saldo pendiente es ${limite}. Reducí los días o eliminá otro bloque.`
+      );
       return;
     }
     setBusy(true);
@@ -365,6 +393,28 @@ export default function CronogramaVacacionesPage() {
     }
   };
 
+  const handleExport = async () => {
+    setExporting(true);
+    setError("");
+    setMessage("");
+    try {
+      const { blob, filename } = await api.vacaciones.excelCronograma(gestion);
+      const url = window.URL.createObjectURL(blob);
+      const a = window.document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      window.document.body.appendChild(a);
+      a.click();
+      window.document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      setMessage("Excel del cronograma descargado.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al generar el Excel");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleLock = async () => {
     setBusy(true);
     setError("");
@@ -391,6 +441,15 @@ export default function CronogramaVacacionesPage() {
   const modalDias = data
     ? contarDiasHabilesLocal(form.fechaDesde, form.fechaHasta, data.feriados)
     : 0;
+  const modalLimite = modalFuncionario ? Math.max(0, modalFuncionario.saldoCierre) : 0;
+  const modalPropuesto = modalFuncionario
+    ? modalFuncionario.planificado - (editing?.diasPlanificados ?? 0) + modalDias
+    : 0;
+  const modalExcede = Boolean(
+    modalFuncionario &&
+      modalPropuesto > modalFuncionario.planificado &&
+      modalPropuesto > modalLimite
+  );
   const feriadosMap = useMemo(
     () => new Map((data?.feriados ?? []).map((f) => [f.fecha, f])),
     [data?.feriados]
@@ -476,6 +535,14 @@ export default function CronogramaVacacionesPage() {
               </button>
             </>
           )}
+          <button
+            onClick={handleExport}
+            disabled={exporting || loading || busy}
+            className="inline-flex items-center gap-2 rounded-lg border border-faro-border px-3 py-2 text-sm text-faro-text hover:bg-white/5 disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" />
+            {exporting ? "Generando..." : "Descargar Excel"}
+          </button>
         </div>
       </div>
 
@@ -523,6 +590,24 @@ export default function CronogramaVacacionesPage() {
             ))}
             {conflictos.length > 8 && <p>Y {conflictos.length - 8} conflictos más.</p>}
           </div>
+        </div>
+      )}
+
+      {excedidos.length > 0 && (
+        <div className="mb-4 rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-300">
+          <div className="mb-2 flex items-center gap-2 font-medium">
+            <TriangleAlert className="h-4 w-4" />
+            {excedidos.length} funcionario{excedidos.length === 1 ? "" : "s"} supera
+            {excedidos.length === 1 ? "" : "n"} el saldo pendiente
+          </div>
+          <p>
+            {excedidos
+              .slice(0, 8)
+              .map((f) => `${f.nombre} (${f.planificado}/${f.saldoCierre}d)`)
+              .join(", ")}
+            {excedidos.length > 8 ? ` y ${excedidos.length - 8} más` : ""}. No se permiten aumentos;
+            reducí o eliminá bloques existentes.
+          </p>
         </div>
       )}
 
@@ -606,10 +691,12 @@ export default function CronogramaVacacionesPage() {
                             {laneBars.map((bar) => {
                               const f = funcionarioMap.get(bar.bloque.usuarioId);
                               const celdas = bar.bloque.celdas || [];
-                              const verdes = celdas.filter((c) => c === "tomado").length;
-                              const azules = celdas.filter((c) => c === "pagado").length;
-                              const pendientes = celdas.filter((c) => c === "pendiente").length;
-                              const title = `${bar.bloque.nombre}\n${bar.bloque.fechaDesde} -> ${bar.bloque.fechaHasta}\nCategoria: ${f?.categoria || "Sin categoria"}\nBarra: ${bar.bloque.diasPlanificados} dias\nTomados: ${f?.tomado ?? 0} | Pagados: ${f?.pagados ?? 0} | Ajustes: ${f?.ajustes ?? 0}\nCeldas: ${verdes} verdes, ${azules} azules, ${pendientes} pendientes`;
+                              const verdes = celdas.filter((c) => c.estado === "tomado").length;
+                              const azules = celdas.filter((c) => c.estado === "pagado").length;
+                              const pendientes = celdas.filter((c) => c.estado === "pendiente").length;
+                              const fuera = fueraDePlanMap.get(bar.bloque.usuarioId);
+                              const pagadosSinCeldaUsuario = pagadosSinCeldaMap.get(bar.bloque.usuarioId) || 0;
+                              const title = `${bar.bloque.nombre}\n${bar.bloque.fechaDesde} -> ${bar.bloque.fechaHasta}\nCategoria: ${f?.categoria || "Sin categoria"}\nBarra: ${bar.bloque.diasPlanificados} dias\nTomados: ${f?.tomado ?? 0} | Pagados: ${f?.pagados ?? 0} (${pagadosSinCeldaUsuario} sin celda) | Ajustes: ${f?.ajustes ?? 0}\nCeldas: ${verdes} verdes, ${azules} azules, ${pendientes} pendientes\nFuera del plan: ${fuera?.dias ?? 0} dias`;
                               return (
                                 <button
                                   key={bar.bloque.id}
@@ -637,8 +724,12 @@ export default function CronogramaVacacionesPage() {
                                     {bar.celdas.length === 0 ? (
                                       <span className="flex-1 rounded-sm bg-slate-400/40" />
                                     ) : (
-                                      bar.celdas.map((estado, index) => (
-                                        <span key={index} className={`flex-1 rounded-sm ${CELDA_CLASS[estado]}`} />
+                                      bar.celdas.map((celda, index) => (
+                                        <span
+                                          key={`${celda.fecha}-${index}`}
+                                          title={celda.fecha}
+                                          className={`flex-1 rounded-sm ${CELDA_CLASS[celda.estado]}`}
+                                        />
                                       ))
                                     )}
                                   </div>
@@ -663,11 +754,11 @@ export default function CronogramaVacacionesPage() {
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs text-faro-text">
                 <span className="h-3 w-3 rounded bg-emerald-400" />
-                <span>Tomado</span>
+                <span>Tomado en la fecha planificada</span>
               </div>
               <div className="flex items-center gap-2 text-xs text-faro-text">
                 <span className="h-3 w-3 rounded bg-sky-400" />
-                <span>Pagado</span>
+                <span>Pagado (días restantes)</span>
               </div>
               <div className="flex items-center gap-2 text-xs text-faro-text">
                 <span className="h-3 w-3 rounded bg-slate-400/40" />
@@ -678,6 +769,9 @@ export default function CronogramaVacacionesPage() {
                 <span>Conflicto de grupo</span>
               </div>
             </div>
+            <p className="mt-3 text-[11px] text-faro-text/60">
+              Los ajustes y los días tomados fuera del plan no se pintan verdes.
+            </p>
             <p className="mt-3 mb-1 text-xs text-faro-text/60">Punto superior: arrastre</p>
             <div className="flex flex-wrap gap-2">
               {(["verde", "ambar", "rojo", "gris"] as VacEstadoColor[]).map((color) => (
@@ -735,6 +829,65 @@ export default function CronogramaVacacionesPage() {
               </div>
             )}
           </div>
+
+          <div className="rounded-xl border border-faro-border bg-faro-surface p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-faro-textlight">Días fuera del plan</h3>
+              <span className="text-xs text-faro-text/60">{fueraDePlan.length}</span>
+            </div>
+            {fueraDePlan.length === 0 ? (
+              <p className="text-xs text-faro-text/60">
+                Todos los días tomados coinciden con el cronograma.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {fueraDePlan.slice(0, 12).map((item) => (
+                  <div key={item.usuarioId} className="rounded border border-faro-border px-2 py-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-faro-text">{item.nombre}</span>
+                      <span className="shrink-0 rounded bg-red-500/15 px-1.5 py-0.5 text-red-400">
+                        {item.dias}d
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-faro-text/60">
+                      {item.rangos
+                        .map((rango) =>
+                          rango.desde === rango.hasta
+                            ? rango.desde
+                            : `${rango.desde} a ${rango.hasta}`
+                        )
+                        .join(", ")}
+                    </p>
+                  </div>
+                ))}
+                {fueraDePlan.length > 12 && (
+                  <p className="text-xs text-faro-text/60">Y {fueraDePlan.length - 12} más.</p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {pagadosSinCelda.length > 0 && (
+            <div className="rounded-xl border border-faro-border bg-faro-surface p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-faro-textlight">Pagados sin celda</h3>
+                <span className="text-xs text-faro-text/60">{pagadosSinCelda.length}</span>
+              </div>
+              <div className="space-y-2">
+                {pagadosSinCelda.slice(0, 12).map((item) => (
+                  <div key={item.usuarioId} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate text-faro-text">{item.nombre}</span>
+                    <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-400">
+                      {item.dias}d
+                    </span>
+                  </div>
+                ))}
+                {pagadosSinCelda.length > 12 && (
+                  <p className="text-xs text-faro-text/60">Y {pagadosSinCelda.length - 12} más.</p>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl border border-faro-border bg-faro-surface p-4">
             <h3 className="mb-2 text-sm font-semibold text-faro-textlight">Resumen por color</h3>
@@ -797,6 +950,8 @@ export default function CronogramaVacacionesPage() {
                   <input
                     type="date"
                     value={form.fechaDesde}
+                    min={`${gestion}-01-01`}
+                    max={`${gestion}-12-31`}
                     onChange={(e) => setForm((f) => ({ ...f, fechaDesde: e.target.value }))}
                     className="mt-1 w-full rounded-lg border border-faro-border bg-faro-surface px-3 py-2 text-sm text-faro-text"
                   />
@@ -806,19 +961,30 @@ export default function CronogramaVacacionesPage() {
                   <input
                     type="date"
                     value={form.fechaHasta}
+                    min={form.fechaDesde || `${gestion}-01-01`}
                     onChange={(e) => setForm((f) => ({ ...f, fechaHasta: e.target.value }))}
                     className="mt-1 w-full rounded-lg border border-faro-border bg-faro-surface px-3 py-2 text-sm text-faro-text"
                   />
                 </label>
               </div>
+              <p className="text-[11px] text-faro-text/60">
+                La vacacion debe comenzar en {gestion}; puede terminar en el ano siguiente.
+              </p>
               <div className="rounded-lg bg-black/5 px-3 py-2 text-xs text-faro-text">
                 Días hábiles calculados: <span className="font-semibold text-faro-textlight">{modalDias}</span>
                 {modalFuncionario && (
                   <span className="ml-2">
-                    · Disponible: {modalFuncionario.disponible} · Planificado: {modalFuncionario.planificado}
+                    · Saldo pendiente: {modalFuncionario.saldoCierre} · Planificado:{" "}
+                    {modalFuncionario.planificado} · Por planificar: {modalFuncionario.porPlanificar}
                   </span>
                 )}
               </div>
+              {modalExcede && (
+                <p className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                  Con este cambio el plan quedaría en {modalPropuesto} días y el saldo pendiente es{" "}
+                  {modalLimite}. No se permiten aumentos por encima del saldo.
+                </p>
+              )}
               <label className="block text-xs text-faro-text">
                 Nota
                 <textarea
@@ -852,7 +1018,7 @@ export default function CronogramaVacacionesPage() {
                 </button>
                 <button
                   onClick={handleSave}
-                  disabled={busy || locked}
+                  disabled={busy || locked || modalExcede}
                   className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
                 >
                   {busy ? "Guardando..." : "Guardar"}

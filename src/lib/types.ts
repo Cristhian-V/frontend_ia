@@ -228,6 +228,11 @@ export interface Entidad {
 export type VacEstadoColor = "verde" | "ambar" | "rojo" | "gris";
 export type VacCeldaEstado = "tomado" | "pagado" | "pendiente";
 
+export interface VacCelda {
+  fecha: string;
+  estado: VacCeldaEstado;
+}
+
 export interface VacAntiguedad {
   anios: number;
   meses: number;
@@ -296,7 +301,7 @@ export interface VacBloque {
   estadoColor: VacEstadoColor;
   categoriaColor: string;
   conflicto: boolean;
-  celdas: VacCeldaEstado[];
+  celdas: VacCelda[];
 }
 
 export interface VacPlanEstado {
@@ -340,12 +345,26 @@ export interface VacGrupo {
   miembros: VacGrupoMiembro[];
 }
 
+export interface VacFueraPlanRango {
+  desde: string;
+  hasta: string;
+  dias: number;
+}
+
+export interface VacFueraPlan {
+  usuarioId: number;
+  nombre: string;
+  dias: number;
+  rangos: VacFueraPlanRango[];
+}
+
 export interface VacCronograma {
   gestion: number;
   estado: VacPlanEstado;
   funcionarios: VacFuncionario[];
   bloques: VacBloque[];
   conflictos: VacConflicto[];
+  fueraDePlan: VacFueraPlan[];
   categorias: VacCategoria[];
   feriados: VacFeriado[];
 }
