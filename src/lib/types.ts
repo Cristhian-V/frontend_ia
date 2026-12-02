@@ -108,12 +108,20 @@ export interface TransbelExcepcionCatalogo {
   ajustable: string;
 }
 
+export interface TransbelProcesarPendienteScrape {
+  ok: boolean;
+  canal: string | null;
+}
+
 export interface TransbelProcesarPendienteResult {
   operacionId: number;
   estadoId: string;
   finalizado: boolean;
   yaFinalizado: boolean;
   esAnticipada?: boolean;
+  enviado?: boolean;
+  yaEnviado?: boolean;
+  scrape?: TransbelProcesarPendienteScrape | null;
 }
 
 export interface TransbelReferenciaResult {

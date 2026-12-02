@@ -336,15 +336,29 @@ export default function AlertasPendientesPage() {
       const result = await api.transbel.excepciones.procesar({
         operacionId: row.operacionId,
       });
+      const partes: string[] = [];
+      if (result.scrape) {
+        partes.push(result.scrape.ok ? "canal scrapeado" : "sin canal");
+      }
+      partes.push(
+        result.yaEnviado ? "ya estaba enviado a Workato" : "enviado a Workato"
+      );
+      partes.push(
+        result.finalizado
+          ? "finalizado · pasó a Historial"
+          : result.yaFinalizado
+            ? "ya estaba finalizado"
+            : "sin finalizar"
+      );
       setMessage(
-        `Operación ${row.operacionId} procesada y finalizada${
+        `Operación ${row.operacionId} sincronizada: ${partes.join(" · ")}${
           result.esAnticipada ? " · anticipada IMI/IMA" : ""
         }.`
       );
       await load();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Error al procesar la operación"
+        err instanceof Error ? err.message : "Error al sincronizar la operación"
       );
     } finally {
       setProcesandoPendiente(null);
@@ -488,7 +502,16 @@ export default function AlertasPendientesPage() {
                       </td>
                       <td className="px-3 py-2 font-mono">{dash(row.nroDui)}</td>
                       <td className="px-3 py-2">
-                        <CanalBadge canal={row.imagen} />
+                        {row.imagen ? (
+                          <CanalBadge canal={row.imagen} />
+                        ) : (
+                          <span
+                            className="text-yellow-300"
+                            title="Se scrapea el CLICK al sincronizar con Workato"
+                          >
+                            Sin canal
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2">{dash(row.fechaPaseSalida)}</td>
                       <td className="px-3 py-2">{dash(row.fechaValidacion)}</td>
@@ -552,9 +575,12 @@ export default function AlertasPendientesPage() {
                                 asignando === row.operacionId
                               }
                               className={`${buttonSecondary} px-2 py-1 text-xs`}
+                              title="Completa el canal si falta, envía a Workato y pasa a Historial"
                             >
                               <Play className="h-3 w-3" />
-                              Procesar
+                              {procesandoPendiente === row.operacionId
+                                ? "Sincronizando..."
+                                : "Sincronizar"}
                             </button>
                             <button
                               onClick={() => ignorePendiente(row)}
@@ -738,14 +764,17 @@ export default function AlertasPendientesPage() {
       <p className="mt-3 text-xs text-faro-text/60">
         <CheckCircle2 className="mr-1 inline h-3.5 w-3.5 text-green-400" />
         Las acciones de Hermes quedan auditadas en
-        <span className="font-mono"> core.transbel_excepciones</span>. En
-        Pendientes, si <span className="font-mono">RequiereEx = SI</span> la
-        operación exige una excepción asignada antes de procesarse; si es{" "}
-        <span className="font-mono">NO</span> o ya tiene excepción, se procesa,
-        igual que Integgre. Las operaciones{" "}
+        <span className="font-mono"> core.transbel_excepciones</span>. Al
+        <span className="font-semibold"> Sincronizar</span>, si la operación no
+        tiene canal se scrapea el CLICK y el canal se guarda en Integgre; luego
+        se envía el registro a Workato y, si responde OK, la excepción se
+        finaliza y la operación pasa a Historial. Si{" "}
+        <span className="font-mono">RequiereEx = SI</span> la operación exige una
+        excepción asignada antes de sincronizarse. Las operaciones{" "}
         <span className="text-cyan-300">anticipadas IMI/IMA</span> se identifican
-        con un badge, pero siguen la misma regla de Integgre. La referencia de cliente debe ser un
-        número de 9 dígitos que comienza con 180; si aparece en{" "}
+        con un badge y usan la fecha de pase de salida cuando el canal no es
+        verde. La referencia de cliente debe ser un número de 9 dígitos que
+        comienza con 180; si aparece en{" "}
         <span className="text-red-400">rojo</span>, usá el lápiz para corregirla.
         Ignorar oculta la operación de Pendientes; podés restaurarla desde la
         pestaña Ignorados.
