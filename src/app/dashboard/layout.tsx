@@ -68,13 +68,13 @@ export default function DashboardLayout({
     items.some((item) => isActive(item.href));
 
   return (
-    <div className="flex min-h-screen bg-faro-bg">
-      <aside className="flex w-64 flex-col bg-faro-sidebar border-r border-faro-border">
+    <div className="flex h-screen overflow-hidden bg-faro-bg">
+      <aside className="flex h-screen w-64 shrink-0 flex-col bg-faro-sidebar border-r border-faro-border">
         <div className="h-20 flex items-center px-4 border-b border-faro-border shrink-0">
           <Logo className="h-10" />
         </div>
 
-        <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
+        <nav className="flex-1 min-h-0 overflow-y-auto py-4 px-3 space-y-1">
           {navSections.map((section, sIdx) => {
             const Icon = section.icon;
             const active = isSectionActive(section.items);
@@ -181,7 +181,7 @@ export default function DashboardLayout({
         </div>
       </aside>
 
-      <main className="flex-1 overflow-auto p-8">{children}</main>
+      <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-8">{children}</main>
     </div>
   );
 }
