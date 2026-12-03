@@ -558,13 +558,18 @@ export const api = {
       regimen?: string;
       canal?: string;
       estado?: string[];
+      vista?: "pendientes" | "historial";
+      page?: number;
+      size?: number;
       limit?: number;
     } = {}) =>
-      request<{ total: number; data: ControlResultadoRow[] }>(
-        `/control/resultado?${buildQs(params)}`,
-        {},
-        ADMIN_API_BASE
-      ),
+      request<{
+        data: ControlResultadoRow[];
+        total: number;
+        page: number;
+        pages: number;
+        counts: { pendientes: number; historial: number };
+      }>(`/control/resultado?${buildQs(params)}`, {}, ADMIN_API_BASE),
     clientes: () =>
       request<{ nit: string; nombre: string }[]>("/control/clientes", {}, ADMIN_API_BASE),
     filtros: () =>

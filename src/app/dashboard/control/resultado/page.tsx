@@ -17,6 +17,9 @@ const SEMAFORO_CLS: Record<string, string> = {
 };
 
 const COLUMNAS = 16;
+const PAGE_SIZE = 50;
+
+type Vista = "pendientes" | "historial";
 
 export default function ResultadoPage() {
   const [rows, setRows] = useState<ControlResultadoRow[]>([]);
@@ -39,20 +42,37 @@ export default function ResultadoPage() {
   const [drafts, setDrafts] = useState<Record<number, Partial<ControlResultadoRow>>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
   const [message, setMessage] = useState("");
+  const [vista, setVista] = useState<Vista>("pendientes");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState({ pendientes: 0, historial: 0 });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const data = await api.control.resultado(filters);
+      const data = await api.control.resultado({
+        ...filters,
+        vista,
+        page,
+        size: PAGE_SIZE,
+      });
       setRows(data.data);
+      setTotal(data.total);
+      setPages(data.pages);
+      setCounts(data.counts);
       setDrafts({});
+      if (page > data.pages) {
+        setPage(data.pages);
+        return;
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al cargar el reporte");
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters, vista, page]);
 
   useEffect(() => {
     load();
@@ -66,6 +86,7 @@ export default function ResultadoPage() {
   }, []);
 
   const toggleEstado = (estado: string) => {
+    setPage(1);
     setFilters((f) => ({
       ...f,
       estado: f.estado.includes(estado)
@@ -91,6 +112,8 @@ export default function ResultadoPage() {
   const estadoOptions = (current: string | null) =>
     Array.from(new Set(["CONCLUIDO", ...options.estados, current || ""].filter(Boolean)));
 
+  const estadosFiltro = options.estados.filter((e) => e !== "CONCLUIDO");
+
   const saveEstado = async (row: ControlResultadoRow) => {
     const draft = drafts[row.id];
     if (!draft) return;
@@ -99,12 +122,7 @@ export default function ResultadoPage() {
     setMessage("");
     try {
       const updated = await api.control.operaciones.update(row.id, { estado: draft.estado || null });
-      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, ...updated } : r)));
-      setDrafts((prev) => {
-        const next = { ...prev };
-        delete next[row.id];
-        return next;
-      });
+      await load();
       setMessage(`Estado de ${row.dim} actualizado a ${updated.estado || "—"}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al guardar el estado");
@@ -144,13 +162,37 @@ export default function ResultadoPage() {
         </div>
       )}
 
+      <div className="mb-4 inline-flex overflow-hidden rounded-lg border border-faro-border bg-faro-surface">
+        {(["pendientes", "historial"] as const).map((v) => (
+          <button
+            key={v}
+            onClick={() => {
+              setVista(v);
+              setPage(1);
+              setDrafts({});
+            }}
+            className={`px-4 py-2 text-sm font-medium transition-colors ${
+              vista === v
+                ? "bg-blue-600 text-white"
+                : "text-faro-text hover:bg-white/[0.04] hover:text-faro-textlight"
+            }`}
+          >
+            {v === "pendientes" ? "Pendientes" : "Historial"} (
+            {v === "pendientes" ? counts.pendientes : counts.historial})
+          </button>
+        ))}
+      </div>
+
       <div className="mb-4 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-faro-text">
           Desde (pago)
           <input
             type="date"
             value={filters.fecha_desde}
-            onChange={(e) => setFilters((f) => ({ ...f, fecha_desde: e.target.value }))}
+            onChange={(e) => {
+              setPage(1);
+              setFilters((f) => ({ ...f, fecha_desde: e.target.value }));
+            }}
             className={filterCls}
           />
         </label>
@@ -159,7 +201,10 @@ export default function ResultadoPage() {
           <input
             type="date"
             value={filters.fecha_hasta}
-            onChange={(e) => setFilters((f) => ({ ...f, fecha_hasta: e.target.value }))}
+            onChange={(e) => {
+              setPage(1);
+              setFilters((f) => ({ ...f, fecha_hasta: e.target.value }));
+            }}
             className={filterCls}
           />
         </label>
@@ -167,7 +212,10 @@ export default function ResultadoPage() {
           Cliente
           <select
             value={filters.cliente}
-            onChange={(e) => setFilters((f) => ({ ...f, cliente: e.target.value }))}
+            onChange={(e) => {
+              setPage(1);
+              setFilters((f) => ({ ...f, cliente: e.target.value }));
+            }}
             className={`${filterCls} min-w-[200px]`}
           >
             <option value="">Todos</option>
@@ -182,7 +230,10 @@ export default function ResultadoPage() {
           Régimen
           <select
             value={filters.regimen}
-            onChange={(e) => setFilters((f) => ({ ...f, regimen: e.target.value }))}
+            onChange={(e) => {
+              setPage(1);
+              setFilters((f) => ({ ...f, regimen: e.target.value }));
+            }}
             className={filterCls}
           >
             <option value="">Todos</option>
@@ -197,7 +248,10 @@ export default function ResultadoPage() {
           Canal
           <select
             value={filters.canal}
-            onChange={(e) => setFilters((f) => ({ ...f, canal: e.target.value }))}
+            onChange={(e) => {
+              setPage(1);
+              setFilters((f) => ({ ...f, canal: e.target.value }));
+            }}
             className={filterCls}
           >
             <option value="">Todos</option>
@@ -211,7 +265,7 @@ export default function ResultadoPage() {
         <div className="flex flex-col gap-1 text-xs text-faro-text">
           Estado
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-faro-border bg-faro-surface px-2 py-1.5">
-            {options.estados.map((e) => (
+            {estadosFiltro.map((e) => (
               <label key={e} className="inline-flex items-center gap-1">
                 <input
                   type="checkbox"
@@ -221,7 +275,7 @@ export default function ResultadoPage() {
                 {e}
               </label>
             ))}
-            {options.estados.length === 0 && <span className="text-faro-text/50">—</span>}
+            {estadosFiltro.length === 0 && <span className="text-faro-text/50">—</span>}
           </div>
         </div>
         <button
@@ -344,10 +398,33 @@ export default function ResultadoPage() {
         </table>
       </div>
 
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-faro-text/70">
+        <span>
+          {total} operación(es) · {vista === "pendientes" ? "Pendientes" : "Historial"} · Página{" "}
+          {page} de {pages}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setPage((p) => Math.max(p - 1, 1))}
+            disabled={page <= 1 || loading}
+            className="rounded border border-faro-border px-2 py-1 disabled:opacity-40"
+          >
+            Anterior
+          </button>
+          <button
+            onClick={() => setPage((p) => Math.min(p + 1, pages))}
+            disabled={page >= pages || loading}
+            className="rounded border border-faro-border px-2 py-1 disabled:opacity-40"
+          >
+            Siguiente
+          </button>
+        </div>
+      </div>
+
       <p className="mt-3 text-xs text-faro-text/60">
-        {rows.length} fila(s). Agrupado por aduana y ordenado por cliente y fecha de pago
-        descendente. El semáforo aplica a regímenes IMA 4 / IMI 4 con días naturales desde el canal
-        (verde ≤ 10 · amarillo 11–15 · rojo ≥ 16, incluido más de 20).
+        Agrupado por aduana y ordenado por cliente y fecha de pago descendente. El semáforo aplica a
+        regímenes IMA 4 / IMI 4 con días naturales desde el canal (verde ≤ 10 · amarillo 11–15 ·
+        rojo ≥ 16, incluido más de 20).
       </p>
     </div>
   );
