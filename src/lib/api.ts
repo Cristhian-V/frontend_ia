@@ -509,10 +509,10 @@ export const api = {
   },
   control: {
     suma: {
-      importar: (file: File) => {
+      importar: (file: File, tipo: "importacion" | "exportacion" = "importacion") => {
         const formData = new FormData();
         formData.append("archivo", file);
-        return fetch(`${ADMIN_API_BASE}/control/suma/import`, {
+        return fetch(`${ADMIN_API_BASE}/control/suma/import?tipo=${tipo}`, {
           method: "POST",
           headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
           body: formData,
@@ -527,6 +527,7 @@ export const api = {
       list: (params: {
         page?: number;
         size?: number;
+        tipo?: "importacion" | "exportacion";
         fecha_desde?: string;
         fecha_hasta?: string;
         cliente?: string;
@@ -552,6 +553,7 @@ export const api = {
         ),
     },
     resultado: (params: {
+      tipo?: "importacion" | "exportacion";
       fecha_desde?: string;
       fecha_hasta?: string;
       cliente?: string;
@@ -572,13 +574,13 @@ export const api = {
       }>(`/control/resultado?${buildQs(params)}`, {}, ADMIN_API_BASE),
     clientes: () =>
       request<{ nit: string; nombre: string }[]>("/control/clientes", {}, ADMIN_API_BASE),
-    filtros: () =>
+    filtros: (tipo: "importacion" | "exportacion" = "importacion") =>
       request<{
         regimenes: string[];
         canales: string[];
         clientes: { nit: string; nombre: string }[];
         estados: string[];
-      }>("/control/filtros", {}, ADMIN_API_BASE),
+      }>(`/control/filtros?tipo=${tipo}`, {}, ADMIN_API_BASE),
     clic: {
       sync: (body: { dryRun?: boolean; limit?: number } = {}) =>
         request<{

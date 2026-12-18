@@ -16,12 +16,19 @@ const SEMAFORO_CLS: Record<string, string> = {
   rojo: "bg-red-500/20 text-red-300",
 };
 
-const COLUMNAS = 16;
+const COLUMNAS = 17;
 const PAGE_SIZE = 50;
 
 type Vista = "pendientes" | "historial";
+type TipoOperacion = "importacion" | "exportacion";
 
-export default function ResultadoPage() {
+export default function ResultadoPage({
+  tipo = "importacion",
+}: {
+  tipo?: TipoOperacion;
+}) {
+  const esExportacion = tipo === "exportacion";
+  const estadoTerminal = esExportacion ? "CON_CERTIFICADO_SALIDA" : "CONCLUIDO";
   const [rows, setRows] = useState<ControlResultadoRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -54,6 +61,7 @@ export default function ResultadoPage() {
     try {
       const data = await api.control.resultado({
         ...filters,
+        tipo,
         vista,
         page,
         size: PAGE_SIZE,
@@ -72,18 +80,19 @@ export default function ResultadoPage() {
     } finally {
       setLoading(false);
     }
-  }, [filters, vista, page]);
+  }, [filters, vista, page, tipo]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
   useEffect(() => {
     api.control
-      .filtros()
+      .filtros(tipo)
       .then(setOptions)
       .catch(() => {});
-  }, []);
+  }, [tipo]);
 
   const toggleEstado = (estado: string) => {
     setPage(1);
@@ -110,9 +119,11 @@ export default function ResultadoPage() {
   };
 
   const estadoOptions = (current: string | null) =>
-    Array.from(new Set(["CONCLUIDO", ...options.estados, current || ""].filter(Boolean)));
+    Array.from(
+      new Set([estadoTerminal, ...options.estados, current || ""].filter(Boolean))
+    );
 
-  const estadosFiltro = options.estados.filter((e) => e !== "CONCLUIDO");
+  const estadosFiltro = options.estados.filter((e) => e !== estadoTerminal);
 
   const saveEstado = async (row: ControlResultadoRow) => {
     const draft = drafts[row.id];
@@ -138,21 +149,31 @@ export default function ResultadoPage() {
   };
 
   const grupos = useMemo(() => {
-    const map = new Map<string, ControlResultadoRow[]>();
+    const map = new Map<
+      string,
+      { fecha: string; cliente: string; regimen: string; rows: ControlResultadoRow[] }
+    >();
     for (const row of rows) {
-      const key = row.aduana == null ? "—" : String(row.aduana);
-      const list = map.get(key);
-      if (list) list.push(row);
-      else map.set(key, [row]);
+      const fecha = (esExportacion ? row.fecha_aceptacion : row.fecha_pago) || "—";
+      const cliente = row.cliente_nombre || row.razon_social_importador || "—";
+      const regimen = row.regimen || "—";
+      const key = `${fecha}|${cliente}|${regimen}`;
+      const current = map.get(key);
+      if (current) current.rows.push(row);
+      else map.set(key, { fecha, cliente, regimen, rows: [row] });
     }
-    return Array.from(map.entries());
-  }, [rows]);
+    return Array.from(map.values());
+  }, [rows, esExportacion]);
 
   return (
     <div className="min-w-0 w-full">
       <PageHeader
-        title="Resultado"
-        subtitle="Reporte calculado: categoría, plazo de regularización, tributos y estado"
+        title={esExportacion ? "Resultados de Exportaciones" : "Resultado"}
+        subtitle={
+          esExportacion
+            ? "Reporte DEX: estado SUMA, estado Integre y agrupación por fecha de aceptación"
+            : "Reporte calculado: categoría, plazo de regularización, tributos y estado"
+        }
       />
 
       {error && <ErrorBanner message={error} />}
@@ -185,7 +206,7 @@ export default function ResultadoPage() {
 
       <div className="mb-4 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-faro-text">
-          Desde (pago)
+          Desde ({esExportacion ? "aceptación" : "pago"})
           <input
             type="date"
             value={filters.fecha_desde}
@@ -197,7 +218,7 @@ export default function ResultadoPage() {
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-faro-text">
-          Hasta (pago)
+          Hasta ({esExportacion ? "aceptación" : "pago"})
           <input
             type="date"
             value={filters.fecha_hasta}
@@ -293,11 +314,11 @@ export default function ResultadoPage() {
           <thead className="bg-white/[0.03] text-faro-textlight">
             <tr>
               <th className="px-3 py-2">Planilla</th>
-              <th className="px-3 py-2">F. Pago</th>
+              <th className="px-3 py-2">{esExportacion ? "F. Aceptación" : "F. Pago"}</th>
               <th className="px-3 py-2">Cliente - NIT</th>
               <th className="px-3 py-2">Aduana</th>
-              <th className="px-3 py-2">DUI/DUE</th>
-              <th className="px-3 py-2">F. Validación</th>
+              <th className="px-3 py-2">{esExportacion ? "N° DEX" : "DUI/DUE"}</th>
+              <th className="px-3 py-2">{esExportacion ? "F. Aceptación" : "F. Validación"}</th>
               <th className="px-3 py-2">Régimen</th>
               <th className="px-3 py-2">Canal</th>
               <th className="px-3 py-2">F. Canal/Plazo</th>
@@ -306,28 +327,40 @@ export default function ResultadoPage() {
               <th className="px-3 py-2">Liquidador</th>
               <th className="px-3 py-2">Ítems</th>
               <th className="px-3 py-2">Total tributos</th>
-              <th className="px-3 py-2">Estado</th>
+              <th className="px-3 py-2">Estado SUMA</th>
+              <th className="px-3 py-2">Estado Integre</th>
               <th className="px-3 py-2">Observaciones</th>
             </tr>
           </thead>
           <tbody>
-            {grupos.map(([aduana, groupRows]) => (
-              <Fragment key={aduana}>
+            {grupos.map((group) => (
+              <Fragment key={`${group.fecha}|${group.cliente}|${group.regimen}`}>
                 <tr className="border-t border-faro-border bg-white/[0.04]">
                   <td
                     colSpan={COLUMNAS}
                     className="px-3 py-2 text-xs font-semibold text-faro-textlight"
                   >
-                    Aduana {aduana} · {groupRows.length} operación(es)
+                    <span className="whitespace-normal break-words">
+                      {group.fecha} · {group.cliente} · {group.regimen} ·{" "}
+                      {group.rows.length} operación(es)
+                    </span>
                   </td>
                 </tr>
-                {groupRows.map((row) => (
+                {group.rows.map((row) => (
                   <tr key={row.id} className="border-t border-faro-border text-faro-text">
                     <td className="px-3 py-2">{row.planilla ?? "—"}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">{row.fecha_pago || "—"}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">{clienteNit(row)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {(esExportacion ? row.fecha_aceptacion : row.fecha_pago) || "—"}
+                    </td>
+                    <td className="px-3 py-2 align-top">
+                      <div className="max-w-[220px] whitespace-normal break-words">
+                        {clienteNit(row)}
+                      </div>
+                    </td>
                     <td className="px-3 py-2">{row.aduana || "—"}</td>
-                    <td className="px-3 py-2 font-mono whitespace-nowrap">{row.dui_due || "—"}</td>
+                    <td className="px-3 py-2 font-mono whitespace-nowrap">
+                      {esExportacion ? row.dim : row.dui_due || "—"}
+                    </td>
                     <td className="px-3 py-2 whitespace-nowrap">{row.fecha_aceptacion || "—"}</td>
                     <td className="px-3 py-2">{row.regimen || "—"}</td>
                     <td className="px-3 py-2">{row.canal || "—"}</td>
@@ -374,6 +407,19 @@ export default function ResultadoPage() {
                           </button>
                         )}
                       </div>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <span
+                        className={
+                          row.integre_estado_label === "Finalizado"
+                            ? "text-green-400"
+                            : row.integre_estado_label === "—"
+                            ? "text-faro-text/50"
+                            : "text-amber-300"
+                        }
+                      >
+                        {row.integre_estado_label}
+                      </span>
                     </td>
                     <td className="px-3 py-2">{row.observaciones || "—"}</td>
                   </tr>
@@ -422,9 +468,8 @@ export default function ResultadoPage() {
       </div>
 
       <p className="mt-3 text-xs text-faro-text/60">
-        Agrupado por aduana y ordenado por cliente y fecha de pago descendente. El semáforo aplica a
-        regímenes IMA 4 / IMI 4 con días naturales desde el canal (verde ≤ 10 · amarillo 11–15 ·
-        rojo ≥ 16, incluido más de 20).
+        Agrupado por {esExportacion ? "fecha de aceptación" : "fecha de pago"}, cliente y régimen.
+        Historial solo incluye operaciones concluidas en SUMA y finalizadas en Integgre.
       </p>
     </div>
   );

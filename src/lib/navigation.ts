@@ -18,8 +18,6 @@ import {
   Users,
   ClipboardList,
   FileSpreadsheet,
-  BookOpen,
-  BarChart3,
   CalendarDays,
   CalendarRange,
   CalendarCheck,
@@ -100,9 +98,16 @@ export const allSections: NavSection[] = [
     label: TOOL_LABELS[TOOL_KEYS[5]],
     icon: ClipboardList,
     items: [
-      { label: "Rep. SUMA", href: "/dashboard/control/suma", icon: FileSpreadsheet },
-      { label: "Contabilidad", href: "/dashboard/control/contabilidad", icon: BookOpen },
-      { label: "Resultado", href: "/dashboard/control/resultado", icon: BarChart3 },
+      {
+        label: "Importaciones",
+        href: "/dashboard/control/importaciones",
+        icon: FileSpreadsheet,
+      },
+      {
+        label: "Exportaciones",
+        href: "/dashboard/control/exportaciones",
+        icon: Package,
+      },
     ],
   },
   {

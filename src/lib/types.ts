@@ -142,7 +142,9 @@ export interface TransbelRestaurarResult {
 
 export interface ControlOperacion {
   id: number;
+  tipo_operacion: "importacion" | "exportacion";
   dim: string;
+  nro_carpeta: string | null;
   gestion: number | null;
   aduana: number | null;
   dui: string | null;
@@ -180,6 +182,16 @@ export interface ControlOperacion {
   observaciones: string | null;
   fecha_reporte_pago: string | null;
   archivo_origen: string | null;
+  integre_estado: string | null;
+  integre_estado_label: string;
+  integre_finalizado: boolean;
+  integre_es_lote: boolean;
+  integre_operacion_id: number | null;
+  integre_flujo_id: number | null;
+  integre_proceso_id: number | null;
+  integre_proceso: string | null;
+  integre_etapa: string | null;
+  integre_sync_at: string | null;
   cliente_nombre: string | null;
 }
 
@@ -207,6 +219,7 @@ export interface ControlClicProgress {
 }
 
 export interface ControlImportSummary {
+  tipo?: "importacion" | "exportacion";
   total: number;
   creados: number;
   actualizados: number;

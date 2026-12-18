@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { PageHeader } from "@/components/PageHeader";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -12,7 +12,12 @@ type Draft = Partial<ControlOperacion>;
 const esRegularizable = (regimen: string | null) =>
   regimen === "IMA 4" || regimen === "IMI 4";
 
-export default function ContabilidadPage() {
+export default function ContabilidadPage({
+  tipo = "importacion",
+}: {
+  tipo?: "importacion" | "exportacion";
+}) {
+  const esExportacion = tipo === "exportacion";
   const [rows, setRows] = useState<ControlOperacion[]>([]);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [loading, setLoading] = useState(true);
@@ -43,7 +48,12 @@ export default function ContabilidadPage() {
     setLoading(true);
     setError("");
     try {
-      const data = await api.control.operaciones.list({ page, size: 30, ...filters });
+      const data = await api.control.operaciones.list({
+        page,
+        size: 30,
+        tipo,
+        ...filters,
+      });
       setRows(data.data);
       setPages(data.pages);
       setTotal(data.total);
@@ -53,18 +63,19 @@ export default function ContabilidadPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, filters]);
+  }, [page, filters, tipo]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
   useEffect(() => {
     api.control
-      .filtros()
+      .filtros(tipo)
       .then(setOptions)
       .catch(() => {});
-  }, []);
+  }, [tipo]);
 
   const stopPolling = () => {
     if (pollRef.current !== null) {
@@ -171,6 +182,24 @@ export default function ContabilidadPage() {
     }
   };
 
+  const grupos = useMemo(() => {
+    const map = new Map<
+      string,
+      { fecha: string; cliente: string; regimen: string; rows: ControlOperacion[] }
+    >();
+    for (const row of rows) {
+      const fecha = (esExportacion ? row.fecha_aceptacion : row.fecha_pago) || "—";
+      const cliente = row.cliente_nombre || row.razon_social_importador || "—";
+      const regimen = row.regimen || "—";
+      const key = `${fecha}|${cliente}|${regimen}`;
+      const current = map.get(key);
+      if (current) current.rows.push(row);
+      else map.set(key, { fecha, cliente, regimen, rows: [row] });
+    }
+    return Array.from(map.values());
+  }, [rows, esExportacion]);
+  const columnas = esExportacion ? 12 : 13;
+
   const filterCls =
     "rounded-lg border border-faro-border bg-faro-surface px-2 py-1.5 text-sm text-faro-text";
   const inputCls =
@@ -186,7 +215,7 @@ export default function ContabilidadPage() {
   return (
     <div>
       <PageHeader
-        title="Contabilidad"
+        title={esExportacion ? "Contabilidad de Exportaciones" : "Contabilidad"}
         subtitle="Gestión de los campos curados de cada operación"
       />
 
@@ -199,7 +228,7 @@ export default function ContabilidadPage() {
 
       <div className="mb-4 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-faro-text">
-          Desde
+          Desde ({esExportacion ? "aceptación" : "pago"})
           <input
             type="date"
             value={filters.fecha_desde}
@@ -211,7 +240,7 @@ export default function ContabilidadPage() {
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-faro-text">
-          Hasta
+          Hasta ({esExportacion ? "aceptación" : "pago"})
           <input
             type="date"
             value={filters.fecha_hasta}
@@ -284,23 +313,25 @@ export default function ContabilidadPage() {
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           Actualizar
         </button>
-        <button
-          onClick={runClicSync}
-          disabled={syncing}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
-        >
-          <CloudDownload className={`w-4 h-4 ${syncing ? "animate-pulse" : ""}`} />
-          Sincronizar canal (CLICK)
-        </button>
+        {!esExportacion && (
+          <button
+            onClick={runClicSync}
+            disabled={syncing}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+          >
+            <CloudDownload className={`w-4 h-4 ${syncing ? "animate-pulse" : ""}`} />
+            Sincronizar canal (CLICK)
+          </button>
+        )}
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-faro-border bg-faro-surface">
         <table className="w-full text-left text-xs">
           <thead className="bg-white/[0.03] text-faro-textlight">
             <tr>
-              <th className="px-3 py-2">DIM</th>
-              <th className="px-3 py-2">F. Pago</th>
-              <th className="px-3 py-2">Cliente</th>
+              <th className="px-3 py-2">{esExportacion ? "DEX" : "DIM"}</th>
+              <th className="px-3 py-2">{esExportacion ? "F. Aceptación" : "F. Pago"}</th>
+              <th className="px-3 py-2">{esExportacion ? "Exportador" : "Cliente"}</th>
               <th className="px-3 py-2">Régimen</th>
               <th className="px-3 py-2">Canal</th>
               <th className="px-3 py-2">Liquidador</th>
@@ -308,83 +339,106 @@ export default function ContabilidadPage() {
               <th className="px-3 py-2">Planillado</th>
               <th className="px-3 py-2">Planillador</th>
               <th className="px-3 py-2">F. de Canal</th>
-              <th className="px-3 py-2">F. Regularización</th>
+              {!esExportacion && <th className="px-3 py-2">F. Regularización</th>}
               <th className="px-3 py-2">Observaciones</th>
               <th className="px-3 py-2"></th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
-              const dirty = !!drafts[row.id];
-              return (
-                <tr key={row.id} className="border-t border-faro-border text-faro-text">
-                  <td className="px-3 py-2 font-mono whitespace-nowrap">{row.dim}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">{row.fecha_pago || "—"}</td>
-                  <td className="px-3 py-2">{row.cliente_nombre || row.razon_social_importador || "—"}</td>
-                  <td className="px-3 py-2">{row.regimen || "—"}</td>
-                  <td className="px-3 py-2">
-                    <input value={value(row, "canal")} onChange={(e) => setField(row, "canal", e.target.value)} className={inputCls} />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input value={value(row, "liquidador")} onChange={(e) => setField(row, "liquidador", e.target.value)} className={inputCls} />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input value={value(row, "planilla")} onChange={(e) => setField(row, "planilla", e.target.value)} className={`${inputCls} w-20`} />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input value={value(row, "planillado")} onChange={(e) => setField(row, "planillado", e.target.value)} className={`${inputCls} w-16`} />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input value={value(row, "planillador")} onChange={(e) => setField(row, "planillador", e.target.value)} className={inputCls} />
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap text-faro-text/80">
-                    {row.fecha_asignacion_canal || "—"}
-                  </td>
-                  <td className="px-3 py-2">
-                    {esRegularizable(row.regimen) ? (
-                      <input type="date" value={value(row, "fecha_regularizacion")} onChange={(e) => setField(row, "fecha_regularizacion", e.target.value)} className={inputCls} />
-                    ) : (
-                      <span className="text-faro-text/40" title="Solo aplica a IMA 4 / IMI 4">
-                        —
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    <input value={value(row, "observaciones")} onChange={(e) => setField(row, "observaciones", e.target.value)} className={inputCls} />
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => save(row)}
-                        disabled={!dirty || savingId === row.id}
-                        title="Guardar"
-                        className="rounded p-1 text-green-400 hover:bg-white/[0.05] disabled:opacity-30"
-                      >
-                        <Save className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => refreshIntegre(row)}
-                        disabled={savingId === row.id}
-                        title="Refrescar desde Integgre"
-                        className="rounded p-1 text-cyan-400 hover:bg-white/[0.05] disabled:opacity-30"
-                      >
-                        <UserCog className="w-4 h-4" />
-                      </button>
-                    </div>
+            {grupos.map((group) => (
+              <Fragment key={`${group.fecha}|${group.cliente}|${group.regimen}`}>
+                <tr className="border-t border-faro-border bg-white/[0.04]">
+                  <td
+                    colSpan={columnas}
+                    className="px-3 py-2 text-xs font-semibold text-faro-textlight"
+                  >
+                    <span className="whitespace-normal break-words">
+                      {group.fecha} · {group.cliente} · {group.regimen} ·{" "}
+                      {group.rows.length} operación(es)
+                    </span>
                   </td>
                 </tr>
-              );
-            })}
+                {group.rows.map((row) => {
+                  const dirty = !!drafts[row.id];
+                  return (
+                    <tr key={row.id} className="border-t border-faro-border text-faro-text">
+                      <td className="px-3 py-2 font-mono whitespace-nowrap">{row.dim}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        {(esExportacion ? row.fecha_aceptacion : row.fecha_pago) || "—"}
+                      </td>
+                      <td className="px-3 py-2 align-top">
+                        <div className="max-w-[220px] whitespace-normal break-words">
+                          {row.cliente_nombre || row.razon_social_importador || "—"}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2">{row.regimen || "—"}</td>
+                      <td className="px-3 py-2">
+                        <input value={value(row, "canal")} onChange={(e) => setField(row, "canal", e.target.value)} className={inputCls} />
+                      </td>
+                      <td className="px-3 py-2">
+                        <input value={value(row, "liquidador")} onChange={(e) => setField(row, "liquidador", e.target.value)} className={inputCls} />
+                      </td>
+                      <td className="px-3 py-2">
+                        <input value={value(row, "planilla")} onChange={(e) => setField(row, "planilla", e.target.value)} className={`${inputCls} w-20`} />
+                      </td>
+                      <td className="px-3 py-2">
+                        <input value={value(row, "planillado")} onChange={(e) => setField(row, "planillado", e.target.value)} className={`${inputCls} w-16`} />
+                      </td>
+                      <td className="px-3 py-2">
+                        <input value={value(row, "planillador")} onChange={(e) => setField(row, "planillador", e.target.value)} className={inputCls} />
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap text-faro-text/80">
+                        {row.fecha_asignacion_canal || "—"}
+                      </td>
+                      {!esExportacion && (
+                        <td className="px-3 py-2">
+                          {esRegularizable(row.regimen) ? (
+                            <input type="date" value={value(row, "fecha_regularizacion")} onChange={(e) => setField(row, "fecha_regularizacion", e.target.value)} className={inputCls} />
+                          ) : (
+                            <span className="text-faro-text/40" title="Solo aplica a IMA 4 / IMI 4">
+                              —
+                            </span>
+                          )}
+                        </td>
+                      )}
+                      <td className="px-3 py-2">
+                        <input value={value(row, "observaciones")} onChange={(e) => setField(row, "observaciones", e.target.value)} className={inputCls} />
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => save(row)}
+                            disabled={!dirty || savingId === row.id}
+                            title="Guardar"
+                            className="rounded p-1 text-green-400 hover:bg-white/[0.05] disabled:opacity-30"
+                          >
+                            <Save className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => refreshIntegre(row)}
+                            disabled={savingId === row.id}
+                            title="Refrescar desde Integgre"
+                            className="rounded p-1 text-cyan-400 hover:bg-white/[0.05] disabled:opacity-30"
+                          >
+                            <UserCog className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </Fragment>
+            ))}
             {!loading && rows.length === 0 && (
               <tr>
-                <td colSpan={13} className="px-3 py-8 text-center text-faro-text/60">
+                <td colSpan={columnas} className="px-3 py-8 text-center text-faro-text/60">
                   No hay operaciones registradas.
                 </td>
               </tr>
             )}
             {loading && (
               <tr>
-                <td colSpan={13} className="px-3 py-8 text-center text-faro-text/60">
+                <td colSpan={columnas} className="px-3 py-8 text-center text-faro-text/60">
                   Cargando...
                 </td>
               </tr>
